@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Forest Fire Prediction</title>
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;600&display=swap" rel="stylesheet">
+    <link rel="stylesheet"
+        href="https://cdn.jsdelivr.net/gh/openlayers/openlayers.github.io@master/en/v6.9.0/css/ol.css">
+    <script src="https://cdn.jsdelivr.net/gh/openlayers/openlayers.github.io@master/en/v6.9.0/build/ol.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.9.1/gsap.min.js"></script>
+    <style>
+        body {
+            font-family: 'Poppins', sans-serif;
+            margin: 0;
+            padding: 0;
+            background-color: #f0f4f8;
+            color: #2d3748;
+        }
+
+        .container {
+            display: flex;
+            height: 100vh;
+        }
+
+        .sidebar {
+            width: 350px;
+            background-color: #ffffff;
+            padding: 2rem;
+            box-shadow: 2px 0 10px rgba(0, 0, 0, 0.1);
+            overflow-y: auto;
+            transition: transform 0.3s ease-in-out;
+        }
+
+        .main-content {
+            flex-grow: 1;
+            display: flex;
+            flex-direction: column;
+            position: relative;
+        }
+
+        h1 {
+            color: #2c5282;
+            margin-bottom: 1.5rem;
+            font-size: 1.8rem;
+        }
+
+        form {
+            display: flex;
+            flex-direction: column;
+            gap: 1rem;
+        }
+
+        label {
+            font-weight: 600;
+            color: #4a5568;
+        }
+
+        select,
+        input {
+            width: 100%;
+            padding: 0.5rem;
+            border: 1px solid #e2e8f0;
+            border-radius: 0.25rem;
+            font-size: 1rem;
+            transition: border-color 0.3s, transform 0.2s;
+        }
+
+        select:focus,
+        input:focus {
+            outline: none;
+            border-color: #4299e1;
+            transform: scale(1.02);
+        }
+
+        button {
+            background-color: #4299e1;
+            color: white;
+            border: none;
+            padding: 0.75rem;
+            border-radius: 0.25rem;
+            font-size: 1rem;
+            cursor: pointer;
+            transition: background-color 0.3s, transform 0.2s;
+        }
+
+        button:hover {
+            background-color: #3182ce;
+            transform: translateY(-2px);
+        }
+
+        button:active {
+            transform: scale(0.98);
+        }
+
+        #map {
+            flex-grow: 1;
+        }
+
+        #result,
+        #current-readings {
+            background-color: rgba(255, 255, 255, 0.9);
+            padding: 1rem;
+            border-radius: 0.25rem;
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+            position: absolute;
+            max-width: 300px;
+            z-index: 1000;
+            transition: opacity 0.3s, transform 0.3s;
+        }
+
+        #result {
+            bottom: 20px;
+            right: 20px;
+        }
+
+        #current-readings {
+            top: 20px;
+            right: 20px;
+        }
+
+        .hidden {
+            opacity: 0;
+            transform: translateY(20px);
+            pointer-events: none;
+        }
+
+        .ol-zoom {
+            top: 20px;
+            left: unset;
+            right: 20px;
+        }
+
+        @media (max-width: 768px) {
+            .container {
+                flex-direction: column;
+            }
+
+            .sidebar {
+                width: 100%;
+                max-height: 50vh;
+                padding: 1rem;
+            }
+
+            #result,
+            #current-readings {
+                position: fixed;
+                left: 50%;
+                transform: translateX(-50%);
+                width: 90%;
+                max-width: none;
+            }
+
+            #result {
+                bottom: 10px;
+            }
+
+            #current-readings {
+                top: 10px;
+            }
+        }
+
+        /* Hide scrollbars */
+        ::-webkit-scrollbar {
+            display: none;
+        }
+
+        body {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+
+        .sidebar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+
+        .sidebar::-webkit-scrollbar {
+            display: none;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="container">
+        <div class="sidebar">
+            <h1>Forest Fire Prediction</h1>
+            <form id="predictionForm">
+                <label for="forest">Select Forest:</label>
+                <select name="forest" id="forest" required>
+                    <option value="Nainital">Nainital</option>
+                    <option value="Jim Corbett">Jim Corbett</option>
+                    <option value="Bandipur">Bandipur</option>
+                </select>
+
+                <label for="temp">Temperature (°C):</label>
+                <input type="number" name="temp" id="temp" required>
+
+                <label for="rain">Rain (mm):</label>
+                <input type="number" name="rain" id="rain" required>
+
+                <label for="RH">Relative Humidity (%):</label>
+                <input type="number" name="RH" id="RH" required>
+
+                <label for="wind">Wind Speed (km/h):</label>
+                <input type="number" name="wind" id="wind" required>
+
+                <button type="submit">Predict</button>
+            </form>
+        </div>
+        <div class="main-content">
+            <div id="map"></div>
+            <div id="result" class="hidden"></div>
+            <div id="current-readings" class="hidden"></div>
+        </div>
+    </div>
+
+    <script>
+        const forestData = {
+            'Nainital': {
+                center: [79.5126, 29.3803],
+                zoom: 8,
+                area: 27000 // Approximate area in hectares
+            },
+            'Jim Corbett': {
+                center: [78.7747, 29.5300],
+                zoom: 8,
+                area: 52100 // Approximate area in hectares
+            },
+            'Bandipur': {
+                center: [76.6241, 11.6545],
+                zoom: 7,
+                area: 87400 // Approximate area in hectares
+            }
+        };
+
+        let map, vectorLayer;
+
+        function initMap() {
+            map = new ol.Map({
+                target: 'map',
+                layers: [
+                    new ol.layer.Tile({
+                        source: new ol.source.OSM()
+                    })
+                ],
+                view: new ol.View({
+                    center: ol.proj.fromLonLat([0, 0]),
+                    zoom: 2
+                })
+            });
+
+            vectorLayer = new ol.layer.Vector({
+                source: new ol.source.Vector()
+            });
+            map.addLayer(vectorLayer);
+        }
+
+        function updateMap(forest) {
+            const forestInfo = forestData[forest];
+            const view = map.getView();
+
+            view.animate({
+                center: ol.proj.fromLonLat(forestInfo.center),
+                zoom: forestInfo.zoom,
+                duration: 1000
+            });
+
+            vectorLayer.getSource().clear();
+
+            const circleFeature = new ol.Feature({
+                geometry: new ol.geom.Circle(
+                    ol.proj.fromLonLat(forestInfo.center),
+                    Math.sqrt(forestInfo.area * 1000000 / Math.PI)
+                )
+            });
+
+            circleFeature.setStyle(new ol.style.Style({
+                stroke: new ol.style.Stroke({
+                    color: '#2c5282',
+                    width: 3
+                }),
+                fill: new ol.style.Fill({
+                    color: 'rgba(44, 82, 130, 0.1)'
+                })
+            }));
+
+            vectorLayer.getSource().addFeature(circleFeature);
+        }
+
+        document.getElementById('forest').addEventListener('change', (e) => {
+            updateMap(e.target.value);
+        });
+
+        document.getElementById('predictionForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            const formData = new FormData(e.target);
+            const response = await fetch('/predict', {
+                method: 'POST',
+                body: formData
+            });
+            const data = await response.json();
+
+            if (data.error) {
+                document.getElementById('result').innerHTML = `<p style="color: red;">${data.error}</p>`;
+            } else {
+                document.getElementById('result').innerHTML = `
+                    <h3>Prediction Results</h3>
+                    <p>Forest: ${data.forest}</p>
+                    <p>Predicted Burnt Area: ${data.burnt_area} hectares</p>
+                    <p>Total Forest Area: ${data.total_area} hectares</p>
+                    <p>Percentage Burnt: ${data.percentage_burnt}%</p>
+                `;
+
+                const forestInfo = forestData[data.forest];
+                const burntAreaRatio = data.burnt_area / data.total_area;
+
+                const burntAreaFeature = new ol.Feature({
+                    geometry: new ol.geom.Circle(
+                        ol.proj.fromLonLat(forestInfo.center),
+                        Math.sqrt(data.burnt_area * 10000 / Math.PI)
+                    )
+                });
+
+                burntAreaFeature.setStyle(new ol.style.Style({
+                    fill: new ol.style.Fill({
+                        color: 'rgba(229, 62, 62, 0.5)'
+                    })
+                }));
+
+                vectorLayer.getSource().addFeature(burntAreaFeature);
+            }
+
+            gsap.to('#result', { opacity: 1, y: 0, duration: 0.5, ease: 'power2.out' });
+            document.getElementById('result').classList.remove('hidden');
+
+            document.getElementById('current-readings').innerHTML = `
+                <h3>Current Readings</h3>
+                <p>Temperature: ${formData.get('temp')}°C</p>
+                <p>Rain: ${formData.get('rain')}mm</p>
+                <p>Relative Humidity: ${formData.get('RH')}%</p>
+                <p>Wind Speed: ${formData.get('wind')}km/h</p>
+            `;
+            gsap.to('#current-readings', { opacity: 1, y: 0, duration: 0.5, ease: 'power2.out', delay: 0.2 });
+            document.getElementById('current-readings').classList.remove('hidden');
+        });
+
+        // Initialize map
+        initMap();
+
+        // Initialize map with the first forest
+        updateMap(document.getElementById('forest').value);
+
+        // Add animations to form inputs
+        const inputs = document.querySelectorAll('input, select');
+        inputs.forEach(input => {
+            input.addEventListener('focus', () => {
+                gsap.to(input, { scale: 1.05, duration: 0.2 });
+            });
+            input.addEventListener('blur', () => {
+                gsap.to(input, { scale: 1, duration: 0.2 });
+            });
+        });
+
+        // Add animation to submit button
+        const submitButton = document.querySelector('button[type="submit"]');
+        submitButton.addEventListener('mouseenter', () => {
+            gsap.to(submitButton, { y: -5, duration: 0.2 });
+        });
+        submitButton.addEventListener('mouseleave', () => {
+            gsap.to(submitButton, { y: 0, duration: 0.2 });
+        });
+    </script>
+</body>
+
+</html>
